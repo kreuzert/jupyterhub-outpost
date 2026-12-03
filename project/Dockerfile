@@ -1,4 +1,4 @@
-FROM python:3.13-alpine3.23
+FROM python:3.13-alpine3.23@sha256:bf88c40985006a79ca25458159a4da1dffc457f9ae234e948b2d6df56ca5ebd2
 
 ENV USERNAME=jhuboutpost
 ENV HOME=/home/${USERNAME}
