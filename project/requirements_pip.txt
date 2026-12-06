@@ -21,7 +21,7 @@ cryptography==51.0.1
 defusedxml==0.7.1
 durationpy==0.12
 escapism==1.1.0
-fastapi==0.165.1
+fastapi==0.165.2
 fastjsonschema==2.22.3
 fqdn==1.6.0
 frozenlist==1.8.0
@@ -95,7 +95,7 @@ Send2Trash==2.2.0
 setuptools==84.2.1
 six==1.17.0
 soupsieve==4.1.4
-SQLAlchemy==2.1.9
+SQLAlchemy==2.1.10
 starlette==1.10.0
 terminado==0.18.1
 text-unidecode==1.3
