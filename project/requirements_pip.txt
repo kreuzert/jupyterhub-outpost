@@ -21,11 +21,11 @@ cryptography==51.0.1
 defusedxml==0.7.1
 durationpy==0.12
 escapism==1.1.0
-fastapi==0.165.2
+fastapi==0.166.0
 fastjsonschema==2.22.3
 fqdn==1.6.0
 frozenlist==1.8.0
-google-auth==2.63.3
+google-auth==2.63.4
 greenlet==3.5.6
 gunicorn==27.0.1
 h11==0.16.0
@@ -45,7 +45,7 @@ jupyter_core==5.9.1
 jupyter_server==2.21.1
 jupyter_server_terminals==0.5.4
 jupyterhub==6.2.0
-jupyterhub-kubespawner==7.2.0
+jupyterhub-kubespawner==7.2.1
 jupyterlab_pygments==0.3.0
 kubernetes==36.0.3
 kubernetes_asyncio==37.3.0
@@ -62,7 +62,7 @@ overrides==7.7.0
 packaging==26.4
 pamela==1.2.0
 pandocfilters==1.5.1
-platformdirs==4.14.9
+platformdirs==4.14.10
 pluggy==1.7.0
 prometheus_client==0.26.0
 propcache==0.5.4
