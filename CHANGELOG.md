@@ -1,4 +1,7 @@
 # Changelog
+## 2.3.3 (2026-12-17)
+- Upgrade base image to python 3.15 / alpine 3.25; updated apk + pip packages; devel/test requirements now mirror production pins
+
 ## 2.3.2 (2026-10-28)
 - Security update; Updated packages for python + apk
 
