@@ -107,7 +107,7 @@ typing_extensions==4.16.0
 tzdata==2026.6
 uri-template==1.3.0
 urllib3==2.8.1
-uvicorn==0.57.0
+uvicorn==0.58.0
 webcolors==25.10.0
 webencodings==0.6.1
 websocket-client==1.9.2
