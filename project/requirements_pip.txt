@@ -21,7 +21,7 @@ cryptography==51.0.1
 defusedxml==0.7.1
 durationpy==0.12
 escapism==1.1.0
-fastapi==0.168.1
+fastapi==0.168.3
 fastjsonschema==2.22.3
 fqdn==1.6.0
 frozenlist==1.8.0
@@ -62,7 +62,7 @@ overrides==7.7.0
 packaging==26.4
 pamela==1.2.0
 pandocfilters==1.5.1
-platformdirs==4.15.1
+platformdirs==4.16.0
 pluggy==1.7.0
 prometheus_client==0.27.0
 propcache==0.5.4
@@ -79,7 +79,7 @@ pytest==9.2.0
 pytest-asyncio==1.5.0
 python-dateutil==4.0.0
 python-json-logger==4.2.0
-python-multipart==0.0.34
+python-multipart==0.0.36
 python-slugify==9.2.1
 PyYAML==6.0.5
 pyzmq==27.3.0
