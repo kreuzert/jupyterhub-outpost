@@ -101,6 +101,8 @@ class JupyterHubOutpost(Application):
                 "services-ca.crt",
                 f"{spawner.user.name}.key",
                 f"{spawner.user.name}.crt",
+                "client_keyfile",
+                "client_certfile",
             ]
             for basename in cert_basenames:
                 try:
@@ -1139,6 +1141,9 @@ class JupyterHubOutpost(Application):
                             ret = await ret
                     if type(ret) == tuple and len(ret) == 2:
                         ret = f"{ret[0]}:{ret[1]}"
+                    from .user_routes import maybe_publish_user_route
+
+                    ret = await maybe_publish_user_route(self, ret, self._log_name)
                 except:
                     self.log.exception(f"{self._log_name} - Start failed")
                     raise
@@ -1297,6 +1302,9 @@ class JupyterHubOutpost(Application):
                         ret = await ret
                 except:
                     self.log.exception(f"{self._log_name} - Stop failed")
+                from .user_routes import maybe_delete_user_route
+
+                await maybe_delete_user_route(self, self._log_name)
                 try:
                     self.run_post_stop_hook()
                 except:

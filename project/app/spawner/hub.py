@@ -100,6 +100,16 @@ class OutpostSpawner:
                 with open(path, "w") as f:
                     f.write(certs.get(key, ""))
 
+            # optional per-server client certificate (hub outpost_client_cert)
+            # for the outpost-side proxy connecting to the singleuser pod
+            self.client_cert_paths = {}
+            for key in ("client_keyfile", "client_certfile"):
+                if certs.get(key):
+                    path = f"{out_dir}/{key}"
+                    with open(path, "w") as f:
+                        f.write(certs[key])
+                    self.client_cert_paths[key] = path
+
             internal_trust_bundles_list = [
                 "hub-ca",
                 "proxy-api-ca",
@@ -115,6 +125,7 @@ class OutpostSpawner:
                 self.internal_trust_bundles[key] = path
         else:
             self.internal_ssl = False
+            self.client_cert_paths = {}
             self.environment.pop("JUPYTERHUB_SSL_CERTFILE", None)
             self.environment.pop("JUPYTERHUB_SSL_KEYFILE", None)
             self.environment.pop("JUPYTERHUB_SSL_CLIENT_CA", None)

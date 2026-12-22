@@ -52,6 +52,17 @@ def get_service(
         .filter(service_model.Service.jupyterhub == jupyterhub)
         .first()
     )
+    if not service and start_id == "0":
+        # The hub polls /services/<name>/ without a start_id whenever its
+        # spawner instance did not inherit start_id from the async start
+        # flow. Fall back to the newest row for this (jupyterhub, name).
+        service = (
+            db.query(service_model.Service)
+            .filter(service_model.Service.name == service_name)
+            .filter(service_model.Service.jupyterhub == jupyterhub)
+            .order_by(service_model.Service.id.desc())
+            .first()
+        )
     if not service:
         log.info(
             f"Service {service_name} ({start_id}) for {jupyterhub_name} does not exist"

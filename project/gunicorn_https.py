@@ -85,7 +85,10 @@ else:
 
 workers = int(os.environ.get("GUNICORN_PROCESSES", workers_default))
 threads = int(os.environ.get("GUNICORN_THREADS", threads_default))
-worker_class = "uvicorn.workers.UvicornWorker"
+worker_class = "base_path_worker.BasePathUvicornWorker"
+# The outpost is designed to sit behind a reverse proxy; "*" trusts X-Forwarded-*
+# from any peer (restrict via env when the port can be reached directly).
+forwarded_allow_ips = os.environ.get("GUNICORN_FORWARDED_ALLOW_IPS", "*")
 # worker_connections = 1000
 timeout = int(os.environ.get("GUNICORN_TIMEOUT", 30))
 keepalive = 2

@@ -2,6 +2,7 @@ project/.vscode
 project/test.db
 **/*.db
 
+devel/interactive*
 devel/devel
 devel/devel.pub
 devel/launch.json

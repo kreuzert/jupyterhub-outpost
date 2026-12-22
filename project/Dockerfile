@@ -44,6 +44,7 @@ RUN find /usr/local/lib -name bom.cdx.json -path "*/pip/_vendor/*" -delete
 COPY ./project/app ${APP_HOME}
 COPY ./project/entrypoint.sh /src/entrypoint.sh
 COPY ./project/gunicorn_http.py ${APP_HOME}/gunicorn_http.py
+COPY ./project/gunicorn_https.py ${APP_HOME}/gunicorn_https.py
 RUN chown -R ${USERNAME}:users ${HOME} && \
     chown -R ${USERNAME}:users /src && \
     chmod 755 ${HOME}/.ssh && \
