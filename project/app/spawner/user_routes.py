@@ -1,4 +1,4 @@
-"""Outpost 2.0: user routes on the outpost-side Traefik (Option C, kubernetescrd).
+"""Outpost 3.0: user routes on the outpost-side Traefik (Option C, kubernetescrd).
 
 The hub-side proxy must AddPrefix <base>/<hub_username> on routes targeting
 this outpost
