@@ -33,6 +33,7 @@ import logging
 import os
 import re
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlparse
 
 log = logging.getLogger("outpost.user_routes")
@@ -92,6 +93,16 @@ def _route_name(hubuser, ident, servername):
     slug = re.sub(r"[^a-z0-9.-]+", "-", raw.lower()).strip("-.") or "outpost"
     digest = hashlib.sha1(raw.encode()).hexdigest()[:8]
     return f"{slug[:47]}-{digest}"
+
+
+def route_name_for(jupyterhub_name, hub_user_id, servername, fallback_user=""):
+    """Public helper: the canonical name of a server's resources at this
+    outpost. Pod/Service, the TLS secret (secret_name_template="{pod_name}")
+    and the IngressRoute all share exactly this name."""
+    hubuser = _hubuser(SimpleNamespace(jupyterhub_name=jupyterhub_name))
+    return _route_name(
+        hubuser, _ident(fallback_user, hub_user_id, jupyterhub_name), servername
+    )
 
 
 def _ident(user, hub_user_id, lname=""):

@@ -1390,6 +1390,33 @@ class JupyterHubOutpost(Application):
                 f"{spawner._log_name} - Load state after creating object: {state}"
             )
             spawner.load_state(state)
+        try:
+            from .user_routes import ENABLED as ROUTES_ENABLED
+        except ImportError:  # user_routes module unavailable
+            ROUTES_ENABLED = False
+        if ROUTES_ENABLED and hasattr(spawner, "pod_name_template"):
+            # unified naming (userRoutes mode): Pod/Service — and with
+            # secret_name_template="{pod_name}" the TLS secret too — get
+            # exactly the IngressRoute name
+            # <hubuser>-u<jh-user-id>-<servername>-<digest>.
+            # This overrides any pod_name_template the hub sent (which was
+            # historically built from the hub's helm release name, and that
+            # is not unique across several hubs on one outpost).
+            try:
+                from .user_routes import route_name_for
+
+                _env = orig_body.get("env") or {}
+                spawner.pod_name_template = route_name_for(
+                    jupyterhub_name,
+                    _env.get("JUPYTERHUB_USER_ID") or None,
+                    service_name,
+                    fallback_user=user.name,
+                )
+            except Exception:
+                wrapper.log.exception(
+                    f"{user.name}:{service_name} - unified pod naming failed, "
+                    "keeping hub-provided template"
+                )
         return spawner
 
     _log_formatter_cls = CoroutineLogFormatter
