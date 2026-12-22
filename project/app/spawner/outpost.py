@@ -1143,7 +1143,22 @@ class JupyterHubOutpost(Application):
                         ret = f"{ret[0]}:{ret[1]}"
                     from .user_routes import maybe_publish_user_route
 
-                    ret = await maybe_publish_user_route(self, ret, self._log_name)
+                    hub_user_id = None
+                    try:
+                        hub_user_id = (
+                            get_service(
+                                jupyterhub_name, self.name, self.start_id, db
+                            ).jupyterhub_user_id
+                            or None
+                        )
+                    except Exception:
+                        self.log.warning(
+                            f"{self._log_name} - hub user id unavailable; "
+                            "route naming falls back to username"
+                        )
+                    ret = await maybe_publish_user_route(
+                        self, ret, self._log_name, hub_user_id
+                    )
                 except:
                     self.log.exception(f"{self._log_name} - Start failed")
                     raise
@@ -1304,7 +1319,10 @@ class JupyterHubOutpost(Application):
                     self.log.exception(f"{self._log_name} - Stop failed")
                 from .user_routes import maybe_delete_user_route
 
-                await maybe_delete_user_route(self, self._log_name)
+                hub_user_id = (
+                    getattr(service, "jupyterhub_user_id", 0) or None
+                ) if service else None
+                await maybe_delete_user_route(self, self._log_name, hub_user_id)
                 try:
                     self.run_post_stop_hook()
                 except:

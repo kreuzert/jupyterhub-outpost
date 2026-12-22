@@ -50,7 +50,9 @@ build-devel:
 
 ###
 #
-# Create docker image at hub.docker.com for all releases
+# Create docker image at hub.docker.com for final releases only.
+# Prerelease tags (e.g. 3.0.0-rc.1) are intentionally NOT pushed to Docker
+# Hub - they only land in the GitLab registry via build-tag.
 #
 ###
 
@@ -65,7 +67,7 @@ build-tag-docker:
     - sed -i -e "s/<VERSION>/${CI_COMMIT_TAG} (${CI_COMMIT_SHORT_SHA})/g" ${CI_PROJECT_DIR}/project/app/spawner/outpost.py
     - buildctl build --frontend dockerfile.v0 --local context=${CI_PROJECT_DIR} --local dockerfile=${CI_PROJECT_DIR}/project/ --output type=image,name=${CI_REGISTRY_DOCKERHUB_BASEIMAGE}/${CI_PROJECT_NAME}:${CI_COMMIT_TAG},push=true --output type=image,name=${CI_REGISTRY_DOCKERHUB_BASEIMAGE}/${CI_PROJECT_NAME}:latest,push=true
   rules:
-    - if: '$CI_COMMIT_TAG =~ /^\d+\.\d+\.\d+(-.+)?$/'
+    - if: '$CI_COMMIT_TAG =~ /^\d+\.\d+\.\d+(-post\.?\d+)?$/'
 
 build-test:
   stage: build

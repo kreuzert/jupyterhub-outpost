@@ -80,14 +80,27 @@ def _namespace():
         return os.environ.get("POD_NAMESPACE", "default")
 
 
-def _route_name(hubuser, user, servername):
+def _route_name(hubuser, ident, servername):
     # hubuser (the hub's username at this outpost) is part of identity:
     # several hubs spawn onto one outpost and user/servername alone can
     # collide across them.
-    raw = f"ur-{hubuser}-{user}-{servername}"
-    slug = re.sub(r"[^a-z0-9.-]+", "-", raw.lower()).strip("-.") or "ur"
+    # The ':' separators only exist inside the hashed raw string (they are
+    # replaced again in the slug) - they make the field boundaries
+    # unambiguous: usernames contain '-', so "user=x-y,server=z" and
+    # "user=x,server=y-z" would otherwise hash identically.
+    raw = f"{hubuser}:{ident}:{servername}"
+    slug = re.sub(r"[^a-z0-9.-]+", "-", raw.lower()).strip("-.") or "outpost"
     digest = hashlib.sha1(raw.encode()).hexdigest()[:8]
     return f"{slug[:47]}-{digest}"
+
+
+def _ident(user, hub_user_id, lname=""):
+    # Prefer the JupyterHub user id (stable across renames, and much shorter
+    # than email-style usernames, so servernames survive the slug[:47] cut).
+    if hub_user_id:
+        return f"u{hub_user_id}"
+    log.warning(f"user_routes[{lname}]: no hub user id known, route name falls back to username")
+    return user
 
 
 def _owner_ref(owner):
@@ -244,7 +257,7 @@ def _ensure_hub_middleware(custom, group, version, ns, hubuser):
     return prefix, name
 
 
-def _publish_sync(spawner, ret, log_name=""):
+def _publish_sync(spawner, ret, log_name="", hub_user_id=None):
     """Create the per-server IngressRoute; return the remote target for the
     hub proxy (host:port) instead of the in-cluster service address."""
     lname = log_name or getattr(spawner, "_log_name", "")
@@ -295,7 +308,7 @@ def _publish_sync(spawner, ret, log_name=""):
     except ApiException as exc:
         log.warning(f"user_routes[{lname}]: singleuser service {svc} not found ({exc.status}); no ownerRef")
 
-    name = _route_name(hubuser, user, servername)
+    name = _route_name(hubuser, _ident(user, hub_user_id, lname), servername)
     transport = _client_transport(
         spawner, core, custom, group, version, ns, owner, name
     )
@@ -311,8 +324,10 @@ def _publish_sync(spawner, ret, log_name=""):
             "namespace": ns,
             "labels": {
                 "app.kubernetes.io/managed-by": "jupyterhub-outpost",
+                "hub.jupyter.org/hub": hubuser[:55],
                 "hub.jupyter.org/username": (user.lower()[:55]),
                 "hub.jupyter.org/servername": servername.lower()[:55],
+                **({"hub.jupyter.org/user-id": str(hub_user_id)} if hub_user_id else {}),
             },
         },
         "spec": {
@@ -356,7 +371,7 @@ def _publish_sync(spawner, ret, log_name=""):
     return f"{ROUTE_HOST}:{ROUTE_PORT}"
 
 
-def _delete_sync(spawner, log_name=""):
+def _delete_sync(spawner, log_name="", hub_user_id=None):
     lname = log_name or getattr(spawner, "_log_name", "")
     user = getattr(getattr(spawner, "user", None), "name", "") or ""
     servername = getattr(spawner, "name", "") or ""
@@ -379,29 +394,43 @@ def _delete_sync(spawner, log_name=""):
             version,
             _namespace(),
             "ingressroutes",
-            _route_name(hubuser, user, servername),
+            _route_name(hubuser, _ident(user, hub_user_id, lname), servername),
+        )
+        # catch-all for routes whose name was computed with different inputs
+        # (e.g. service row gone at stop, id unknown at publish time)
+        custom.delete_collection_namespaced_custom_object(
+            _namespace(),
+            group=group,
+            version=version,
+            plural="ingressroutes",
+            label_selector=(
+                f"app.kubernetes.io/managed-by=jupyterhub-outpost,"
+                f"hub.jupyter.org/hub={hubuser[:55]},"
+                f"hub.jupyter.org/username={user.lower()[:55]},"
+                f"hub.jupyter.org/servername={servername.lower()[:55]}"
+            ),
         )
     except ApiException as exc:
         if exc.status != 404:
             log.warning(f"user_routes[{lname}]: delete failed: {exc}")
 
 
-async def maybe_publish_user_route(spawner, ret, log_name=""):
+async def maybe_publish_user_route(spawner, ret, log_name="", hub_user_id=None):
     """Hook for _outpostspawner_db_start_call: after start(), replace the
     in-cluster service address by the outpost-Traefik target (if enabled)."""
     if not ENABLED:
         return ret
     try:
-        return await asyncio.to_thread(_publish_sync, spawner, ret, log_name)
+        return await asyncio.to_thread(_publish_sync, spawner, ret, log_name, hub_user_id)
     except Exception:
         log.exception(f"{log_name} user_routes: publish failed")
         raise
 
 
-async def maybe_delete_user_route(spawner, log_name=""):
+async def maybe_delete_user_route(spawner, log_name="", hub_user_id=None):
     if not ENABLED:
         return
     try:
-        await asyncio.to_thread(_delete_sync, spawner, log_name)
+        await asyncio.to_thread(_delete_sync, spawner, log_name, hub_user_id)
     except Exception:
         log.warning(f"{log_name} user_routes: delete hook failed", exc_info=True)
