@@ -43,6 +43,93 @@ This is the same architecture as described in the [previous section](#default-se
 ```
 
 Steps A to C correspond to steps 1 to 3 in the [previous section](#default-setup-with-remote-system).
+
+## SSH-less mode (user routes)
+
+Starting with image version 3.0.0 the JupyterHub Outpost supports an SSH-less mode. Only one public HTTPS endpoint required on the outpost side:
+
+* The outpost exposes a public HTTPS endpoint (a load balancer in front of a Traefik with
+  the IngressRoute CRDs installed).
+* The hub's proxy routes user requests **cross-cluster directly** to that endpoint — there
+  is no browser redirect and no traffic tunneled through the hub container.
+* The outpost application registers the user routes itself: for every single-user server it
+  creates the pod, a Service, an IngressRoute and a ServersTransport, all owned by the
+  server so that Kubernetes garbage-collects the routes when the server stops.
+
+```{eval-rst}
+.. image:: _static/images/architecture-sshless.png
+   :width: 400
+   :alt: JupyterHub SSH-less architecture
+```
+
+### 1. Send request
+Same as in the default setup: the OutpostSpawner sends `name`, `environment` and selected
+`user_options`, plus certificates and trust bundles in case of `internal_ssl`. The request
+travels over plain HTTPS to the outpost's public API endpoint, authenticated with the hub's
+credentials. It is recommended to attach an IP allow-list middleware to the outpost's
+entrypoint so that only known hub egress IPs can
+reach the outpost API **and the user routes**. With the official outpost Helm chart this is
+a single value — `userRoutes.ipAllowList` takes the source IPs/CIDRs as seen by the outpost
+Traefik (i.e. the attached hubs' egress addresses, since browser traffic always arrives
+server-side through the hub's Traefik):
+
+```yaml
+userRoutes:
+  enabled: true
+  host: outpost.example.org
+  ipAllowList:
+    - "203.0.113.10/32"   # egress address of the attached hub
+```
+
+The chart then renders one shared Traefik `ipAllowList` middleware
+(`<release-name>-ip-allow`), attaches it to the outpost's own API route, and hands its name
+to the outpost application (env `OUTPOST_ALLOWLIST_MW`), which adds the same middleware to
+every generated user route. An empty list (the default) disables the restriction. Note that
+this only works if the outpost Traefik actually sees the real client source IP — on OpenStack
+Octavia load balancers that requires the PROXY protocol (`loadbalancer.openstack.org/proxy-protocol`)
+plus matching `forwardedHeaders.trustedIPs` on the Traefik entry point, otherwise every
+request arrives with the load balancer's own address and the allow-list behaves inverted.
+
+### 2. Spawner.start
+The outpost starts the single-user pod as usual and additionally creates the route objects:
+a Service for the pod, an IngressRoute matching the public user-route prefix
+(`<route-base>/<hub-user>/user/<user>/<server>/`, including the percent-encoded username
+variant), and a ServersTransport describing how Traefik talks to the pod (HTTPS plus a
+per-server mTLS client certificate).
+
+### 3. Return proxy target
+Instead of a `port`/`ip` pair for SSH port forwarding, the start response contains the HTTPS
+proxy target URL (`https://<route-host>/<route-base>/<hub-user>/user/<user>/<server>/`). The
+OutpostSpawner registers this URL as the proxy route target. The Kubernetes Service of the
+single-user server is therefore created on the *outpost's* cluster, not on the hub's cluster.
+
+### 4. User traffic
+Requests travel user → hub proxy → outpost Traefik → single-user pod. The outpost Traefik
+terminates TLS with the site certificate of `<route-host>`, applies the IP allow-list and
+the path strip/decode middlewares, and connects to the pod over HTTPS with the per-server
+client certificate via the ServersTransport (mutual TLS inside the outpost cluster).
+
+### Certificates
+
+| Hop | Credential | Managed by |
+| --- | --- | --- |
+| hub → outpost API | per-hub credentials + HTTPS (IP allow-list recommended) | site admin |
+| outpost Traefik (public) | Web-PKI certificate for `<route-host>` | site admin (Let's Encrypt, cert-manager, …) |
+| outpost Traefik → single-user pod | server certificate + per-server client certificate (mTLS) | hub's certipy/notebooks CA via `outpost_client_cert`, secrets garbage-collected with the server |
+| single-user server → hub | Web-PKI certificate + API token | hub site |
+
+With `c.OutpostSpawner.outpost_client_cert = True` the hub signs a short-lived client
+certificate with its existing internal-ssl (certipy) notebooks CA and ships it inline in the
+start request; the outpost stores it only as long as the server runs. 
+
+### Requirements on the outpost site
+
+1. Traefik with the IngressRoute CRDs installed, watching the outpost namespace.
+2. A TLS certificate/secret for `<route-host>` in that namespace.
+3. Configuration of `routeHost`, `routeBase` and the allowed hubs in the outpost chart.
+4. Inbound HTTPS (443) from the hubs' egress IPs — no other inbound connections, and no SSH
+   key exchange with hub sites any more.
+
 ## External Tunneling
 
 In this scenario, an additional pod was created to manage the port forwarding. This means that the management of SSH tunnels to single-user notebook servers is delegated from the JupyterHub pod to the external pod forwarding pod.
