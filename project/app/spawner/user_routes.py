@@ -105,6 +105,20 @@ def route_name_for(jupyterhub_name, hub_user_id, servername, fallback_user=""):
     )
 
 
+_LABEL_VALUE_RE = re.compile(r"([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9]")
+
+
+def _label_value(value, limit=55):
+    """Sanitize a k8s label value the same way jsc_custom's extra_labels does:
+    replace forbidden chars with '-', cut to limit; drop values that still do
+    not match ([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9] (e.g. usernames like
+    foo@login.helmholtz.de contain '@', and trailing '-' would be invalid)."""
+    v = re.sub(r"[^a-zA-Z0-9_\.\-]", "-", str(value)).lower()[:limit]
+    if not _LABEL_VALUE_RE.fullmatch(v):
+        v = f"{v}z" if _LABEL_VALUE_RE.fullmatch(f"{v}z") else ""
+    return v
+
+
 def _ident(user, hub_user_id, lname=""):
     # Prefer the JupyterHub user id (stable across renames, and much shorter
     # than email-style usernames, so servernames survive the slug[:47] cut).
@@ -335,9 +349,9 @@ def _publish_sync(spawner, ret, log_name="", hub_user_id=None):
             "namespace": ns,
             "labels": {
                 "app.kubernetes.io/managed-by": "jupyterhub-outpost",
-                "hub.jupyter.org/hub": hubuser[:55],
-                "hub.jupyter.org/username": (user.lower()[:55]),
-                "hub.jupyter.org/servername": servername.lower()[:55],
+                "hub.jupyter.org/hub": _label_value(hubuser),
+                "hub.jupyter.org/username": _label_value(user.lower()),
+                "hub.jupyter.org/servername": _label_value(servername.lower()),
                 **({"hub.jupyter.org/user-id": str(hub_user_id)} if hub_user_id else {}),
             },
         },
@@ -416,9 +430,9 @@ def _delete_sync(spawner, log_name="", hub_user_id=None):
             plural="ingressroutes",
             label_selector=(
                 f"app.kubernetes.io/managed-by=jupyterhub-outpost,"
-                f"hub.jupyter.org/hub={hubuser[:55]},"
-                f"hub.jupyter.org/username={user.lower()[:55]},"
-                f"hub.jupyter.org/servername={servername.lower()[:55]}"
+                f"hub.jupyter.org/hub={_label_value(hubuser)},"
+                f"hub.jupyter.org/username={_label_value(user.lower())},"
+                f"hub.jupyter.org/servername={_label_value(servername.lower())}"
             ),
         )
     except ApiException as exc:
