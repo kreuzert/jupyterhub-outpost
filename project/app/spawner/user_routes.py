@@ -30,6 +30,7 @@ import asyncio
 import base64
 import hashlib
 import logging
+from urllib.parse import quote
 import os
 import re
 from pathlib import Path
@@ -60,6 +61,8 @@ ENTRYPOINT = os.environ.get("OUTPOST_ROUTE_ENTRYPOINT", "websecure")
 API_GROUP_VERSION = os.environ.get("OUTPOST_ROUTE_API_GROUP", "traefik.io/v1alpha1")
 # optional ipAllowList middleware name attached to every user route
 ALLOWLIST_MW = os.environ.get("OUTPOST_ALLOWLIST_MW", "")
+# shared middleware rewriting percent-encoded username segments (%40 -> @)
+DECODE_MW_NAME = "decode-user-encoding"
 
 _k8s_loaded = False
 
@@ -227,7 +230,10 @@ def _client_transport(spawner, core, custom, group, version, ns, owner, name):
         },
         "spec": {
             "certificatesSecrets": [cert_secret],
-            "rootCAsSecrets": [ca_secret],
+            # NOT rootCAsSecrets: deprecated since Traefik v3 and silently
+            # dropped by v3.8 (only a warning is logged) -> backend CAs would
+            # be missing -> 500 on every request.
+            "rootCAs": [{"secret": ca_secret}],
             "serverName": server_name,
             "disableHTTP2": True,
         },
@@ -259,11 +265,21 @@ def _hubuser(spawner):
 
 
 def _ensure_hub_middleware(custom, group, version, ns, hubuser):
-    """Shared per-hub strip middleware removing <ROUTE_BASE>/<hubuser> before the pod."""
+    """Shared per-hub strip middleware removing <ROUTE_BASE>/<hubuser> before the pod.
+
+    Also ensures the shared decode middleware: JupyterHub percent-encodes the
+    username in user URLs (user@realm -> user%40realm), but the singleuser
+    server's base URL (JUPYTERHUB_SERVICE_PREFIX) carries the RAW name — the
+    encoded segment must be rewritten back to '@' or the server 404s.
+    """
     from kubernetes.client.rest import ApiException
 
     prefix = f"{ROUTE_BASE}/{hubuser}" if ROUTE_BASE else f"/{hubuser}"
     name = f"strip-hub-{hubuser}"
+    decode = {"apiVersion": API_GROUP_VERSION, "kind": "Middleware",
+              "metadata": {"name": DECODE_MW_NAME, "namespace": ns,
+                           "labels": {"app.kubernetes.io/managed-by": "jupyterhub-outpost"}},
+              "spec": {"replacePathRegex": {"regex": "^(.*)%40(.*)$", "replacement": "$1@$2"}}}
     body = {
         "apiVersion": API_GROUP_VERSION,
         "kind": "Middleware",
@@ -275,11 +291,16 @@ def _ensure_hub_middleware(custom, group, version, ns, hubuser):
         "spec": {"stripPrefixRegex": {"regex": [f"^{re.escape(prefix)}"]}},
     }
     try:
+        custom.create_namespaced_custom_object(group, version, ns, "middlewares", decode)
+    except ApiException as exc:
+        if exc.status != 409:
+            raise
+    try:
         custom.create_namespaced_custom_object(group, version, ns, "middlewares", body)
     except ApiException as exc:
         if exc.status != 409:
             raise
-    return prefix, name
+    return prefix, [DECODE_MW_NAME, name]
 
 
 def _publish_sync(spawner, ret, log_name="", hub_user_id=None):
@@ -307,9 +328,9 @@ def _publish_sync(spawner, ret, log_name="", hub_user_id=None):
         raise ValueError("user_routes: spawner.user.name is empty")
 
     hubuser = _hubuser(spawner)
-    path = f"/user/{user}"
+    user_path = f"/user/{user}"
     if servername and servername != user:
-        path = f"{path}/{servername}"
+        user_path = f"{user_path}/{servername}"
 
     ns = _namespace()
     core = k8sclient.CoreV1Api()
@@ -317,8 +338,19 @@ def _publish_sync(spawner, ret, log_name="", hub_user_id=None):
     group, version = API_GROUP_VERSION.split("/")
 
     # namespaced public path: <ROUTE_BASE>/<hubuser>/user/<user>[/servername]
-    prefix, hub_mw = _ensure_hub_middleware(custom, group, version, ns, hubuser)
-    path = f"{prefix}{path}"
+    prefix, hub_mws = _ensure_hub_middleware(custom, group, version, ns, hubuser)
+    path = f"{prefix}{user_path}"
+    # JupyterHub percent-encodes the username when it builds user URLs
+    # (user@realm -> user%40realm) and hub redirects + browsers keep that
+    # encoded form. Match raw AND encoded path, otherwise the encoded
+    # request slips past this route into the outpost API (404).
+    encoded_user = quote(user, safe="")
+    enc_path = path
+    if encoded_user != user:
+        enc_path = path.replace(f"/user/{user}", f"/user/{encoded_user}", 1)
+        match_expr = f"PathPrefix(`{path}`) || PathPrefix(`{enc_path}`)"
+    else:
+        match_expr = f"PathPrefix(`{path}`)"
 
     owner = None
     try:
@@ -338,7 +370,7 @@ def _publish_sync(spawner, ret, log_name="", hub_user_id=None):
         spawner, core, custom, group, version, ns, owner, name
     )
     # IR route middlewares are object refs ({name, namespace?}), not strings
-    middlewares = [{"name": hub_mw}]
+    middlewares = [{"name": m} for m in hub_mws]
     if ALLOWLIST_MW:
         middlewares.append({"name": ALLOWLIST_MW})
     body = {
@@ -365,7 +397,7 @@ def _publish_sync(spawner, ret, log_name="", hub_user_id=None):
                     # outpost's own host would never fire. The <hubuser> namespace makes routes
                     # collision-free across hubs sharing this outpost; servers of
                     # hubs that do not AddPrefix the namespace are unreachable (404).
-                    "match": f"PathPrefix(`{path}`)",
+                    "match": match_expr,
                     "priority": PRIORITY,
                     "middlewares": middlewares,
                     "services": [
