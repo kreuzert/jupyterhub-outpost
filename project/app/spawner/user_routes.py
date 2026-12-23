@@ -264,6 +264,23 @@ def _hubuser(spawner):
     return hubuser
 
 
+# Username and servername flow verbatim into the Traefik PathPrefix rule
+# (backtick-delimited), the strip-prefix REGEX and selector strings. Anything
+# outside this class could terminate/reshape a rule (backtick, quotes), alter
+# the regex ( , (, *, +) or traverse paths (/) — fail closed instead of
+# publishing a broken or hijackable route.
+_PATH_SEGMENT_RE = re.compile(r"^[A-Za-z0-9@._-]+$")
+
+
+def _validate_segment(value, what):
+    if not _PATH_SEGMENT_RE.match(value or ""):
+        raise ValueError(
+            f"user_routes: refusing to publish route with invalid {what} "
+            f"{value!r} (allowed: letters, digits, @ . _ -)"
+        )
+    return value
+
+
 def _ensure_hub_middleware(custom, group, version, ns, hubuser):
     """Shared per-hub strip middleware removing <ROUTE_BASE>/<hubuser> before the pod.
 
@@ -326,6 +343,9 @@ def _publish_sync(spawner, ret, log_name="", hub_user_id=None):
     servername = getattr(spawner, "name", "") or ""
     if not user:
         raise ValueError("user_routes: spawner.user.name is empty")
+    _validate_segment(user, "username")
+    if servername and servername != user:
+        _validate_segment(servername, "servername")
 
     hubuser = _hubuser(spawner)
     user_path = f"/user/{user}"

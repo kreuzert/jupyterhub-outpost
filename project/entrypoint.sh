@@ -6,8 +6,24 @@ if [[ -d /mnt/authorized_keys ]]; then
     chmod 600 ${HOME}/.ssh/*
 fi
 
-export SSHD_LOG_PATH=${SSHD_LOG_PATH:-/home/${USERNAME}/sshd.log}
-/usr/sbin/sshd -f /etc/ssh/sshd_config -E ${SSHD_LOG_PATH}
+# sshd is only needed by the legacy ssh-tunnel outpost architecture (the hub
+# tunnels in via ssh). ssh-less outposts (chart userRoutes.enabled =>
+# OUTPOST_USER_ROUTES=true) never need it, so the choice is DERIVED from that
+# flag; OUTPOST_ENABLE_SSHD exists only as an explicit per-deployment override.
+ENABLE_SSHD=${OUTPOST_ENABLE_SSHD:-}
+if [ -z "$ENABLE_SSHD" ]; then
+    if [ "${OUTPOST_USER_ROUTES:-false}" = "true" ]; then
+        ENABLE_SSHD=false
+    else
+        ENABLE_SSHD=true
+    fi
+fi
+if [ "$ENABLE_SSHD" = "true" ]; then
+    export SSHD_LOG_PATH=${SSHD_LOG_PATH:-/home/${USERNAME}/sshd.log}
+    /usr/sbin/sshd -f /etc/ssh/sshd_config -E ${SSHD_LOG_PATH}
+else
+    echo "$(date) sshd disabled (ssh-less outpost; OUTPOST_ENABLE_SSHD overrides)"
+fi
 
 # Database setup / wait for database
 if [ "$SQL_TYPE" == "postgresql" ]; then
